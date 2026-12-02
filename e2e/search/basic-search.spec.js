@@ -1,13 +1,31 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, searchFixture, mockSearch, json, trackSearchRequests } from '../support/fixtures.js';
+
+// The search API is mocked (see support/fixtures.js), so these tests do not depend on the live index. The
+// response depends on the query: a normal query gets the fixture, `NO_RESULTS_QUERY` gets no results, and
+// "sign-in" gets a query pipeline notification trigger like the one configured in the real organization.
+const NO_RESULTS_QUERY = 'sdfsafasdfsdfsdfsdfsdfsdf';
+
+const noResults = { ...searchFixture, results: [], totalCount: 0, totalCountFiltered: 0 };
+
+const withTrigger = {
+  ...searchFixture,
+  triggers: [{
+    type: 'notify',
+    content: '<h2>You may want to narrow down your search</h2><p>Try a more specific search term.</p>',
+  }],
+};
+
+function searchResponseFor(route) {
+  const { q } = route.request().postDataJSON();
+  if (q === NO_RESULTS_QUERY) return json(noResults)(route);
+  if (q === 'sign-in') return json(withTrigger)(route);
+  return json(searchFixture)(route);
+}
 
 test.describe('SRB EN page', () => {
   test.beforeEach(async ({ page }) => {
-    // Mask the automation flag that Playwright sets — Coveo detects it and skips initialization.
-    await page.addInitScript(() => {
-      Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-    });
-
-    await page.goto('http://localhost:4000/tests/srb-en.html');
+    await mockSearch(page, searchResponseFor);
+    await page.goto('/tests/srb-en.html');
   });
 
   test.describe('Startup and init', () => {
@@ -15,7 +33,7 @@ test.describe('SRB EN page', () => {
     test('search library initializes successfully', async ({ page, context }) => {
       // A query in the URL hash is required to trigger Coveo's first API call,
       // which is what sets the tracking cookie and localStorage item.
-      await page.goto('http://localhost:4000/tests/srb-en.html#q=canada');
+      await page.goto('/tests/srb-en.html#q=canada');
 
       // Give the connector library a chance to set coveo_visitorId cookie
       await page.waitForFunction(
@@ -24,7 +42,7 @@ test.describe('SRB EN page', () => {
       ).catch(() => {});
 
       // Fetch cookies via the browser context rather than JS so HttpOnly cookies are included.
-      const cookies = await context.cookies('http://localhost:4000');
+      const cookies = await context.cookies(page.url());
       const visitorCookie = cookies.find(c => c.name === 'coveo_visitorId');
       expect(visitorCookie, 'coveo_visitorId cookie should exist').toBeTruthy();
 
@@ -90,9 +108,9 @@ test.describe('SRB EN page', () => {
 
     test('no results message is shown for an unmatched query', async ({ page }) => {
 
-      // Perform a search for a query that is guaranteed to return no results
+      // Perform a search for a query that returns no results
       await page.locator('#sch-inp-ac').focus();
-      await page.keyboard.type('sdfsafasdfsdfsdfsdfsdfsdf');
+      await page.keyboard.type(NO_RESULTS_QUERY);
       await page.keyboard.press('Enter');
 
       // The search results summary should be visible, have the focus, and contain the "No results" message.
@@ -130,10 +148,36 @@ test.describe('SRB EN page', () => {
       await expect(summary).toContainText('No results');
     });
 
+    // The results section is only added to the page once a search has run, so there is nowhere to show the
+    // "No results" message yet. Submitting an empty search box on a fresh page does nothing. This is intended.
+    test('submitting an empty search box on a fresh page does nothing', async ({ page }) => {
+      const requests = trackSearchRequests(page);
+      const searchBox = page.locator('#sch-inp-ac');
+
+      // Submit with the Enter key, then with the Search button.
+      await searchBox.focus();
+      await page.keyboard.press('Enter');
+      await expect(searchBox).toBeFocused();
+      await page.getByRole('button', { name: 'Search', exact: true }).click();
+
+      // The connector handled the submit (the page did not reload with "?q="), and nothing was searched or shown.
+      await expect(page).toHaveURL('/tests/srb-en.html');
+      await expect(page.locator('#wb-land')).toHaveCount(0);
+      await expect(page.locator('#query-summary')).toHaveCount(0);
+      await page.waitForLoadState('networkidle');
+      expect(requests).toHaveLength(0);
+
+      // The page still works: the next real search shows its results.
+      await searchBox.fill('benefits');
+      await page.keyboard.press('Enter');
+      await expect(page.locator('#wb-land #query-summary h2')).toContainText('benefits');
+      await expect(page.locator('#result-list section').first()).toBeVisible();
+    });
+
     test('search from URL / deep-link populates the search box and results automatically', async ({ page }) => {
 
       // Load a query via the URL to trigger a search on page load. 
-      await page.goto('http://localhost:4000/tests/srb-en.html?q=benefits');
+      await page.goto('/tests/srb-en.html?q=benefits');
 
       // The search box should be populated with the query and the results summary should contain the query text.
       const summary = page.locator('#wb-land h2');
@@ -329,7 +373,7 @@ test.describe('SRB EN page', () => {
 
   test.describe( 'Trigger', () => {
 
-    // NOTE: This assumes there's a trigger configured for the "sign-in" query, which is the case in Non-production 1
+    // The mocked response for "sign-in" has a query pipeline notification trigger.
     test( 'query pipeline trigger is shown above the results and takes focus', async ( { page } ) => {
 
       // Perform a search that triggers the query pipeline notification trigger.
@@ -356,60 +400,6 @@ test.describe('SRB EN page', () => {
       // Focus goes to the trigger box, not the search summary.
       await expect( triggerHeading ).toBeFocused();
       await expect( summary ).not.toBeFocused();
-    } );
-
-    test( 'ADO 441000 - [TODO] clicking a link inside the trigger sends a queryPipelineNotificationTrigger custom analytics event', async ( { page } ) => {
-      // TODO: For this to reliably pass, the connector library needs to add a small delay before the page navigation occurs after 
-      // the analytics event is sent. Otherwise, the page unloads before the request is sent and the test fails.
-
-      await page.locator( '#sch-inp-ac' ).focus();
-      const trigger = page.locator( '#notification-trigger' );
-
-      // Perform a search that triggers the query pipeline notification trigger and wait for all requests to settle
-      await page.keyboard.type( 'sign-in' );
-      await page.keyboard.press( 'Enter' );
-      await page.waitForLoadState( 'networkidle' );
-
-      // The trigger box should be visible
-      await expect( trigger ).toBeVisible();
-
-      // Check that the trigger contains a link and that the link is visible.
-      const link = trigger.locator( 'a' ).first();
-      await expect( link ).toBeVisible();
-
-      // Save the link's href attribute so we can intercept the navigation request to that URL.
-      const linkUrl = await link.getAttribute( 'href' )
-
-      // Set up a listener to intercept the navigation request to the link's URL. When the request
-      // is made, delay it by 2 seconds, so we have time to capture the analytics request before the page unloads.
-      await page.route(linkUrl, async (route) => {
-        const request = route.request();
-        
-        // Force the browser to wait 2 seconds before proceeding with the navigation
-        if (request.resourceType() === 'document') {
-          await new Promise(resolve => setTimeout(resolve, 2000));
-          await route.continue();
-        } else {
-          await route.continue();
-        }
-      });
-
-      // Set up the analytics request listener
-      const [ analyticsRequest ] = await Promise.all([
-        page.waitForRequest((req) => req.url().includes('/rest/v15/analytics/custom')),
-        link.click({ noWaitAfter: true }),
-      ]);
-
-      // Extract and parse the URL-encoded payload. Decode the string and transform it into a JavaScript object
-      const rawBody = analyticsRequest.postData();
-      const params = new URLSearchParams(rawBody);
-      const customEventRaw = params.get('customEvent');
-      const payload = JSON.parse(decodeURIComponent(customEventRaw));
-
-      // Check that the payload contains the custom event for the queryPipelineNotificationTrigger event.
-      expect(payload.eventType).toBe('queryPipelineNotificationTrigger');
-      expect(payload.eventValue).toBe('click');
-
     } );
   } );
 

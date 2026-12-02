@@ -1,16 +1,11 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../support/fixtures.js';
 
 // Description: Rather than asserting on rendered result content (which depends on live index data 
 // and can drift), these tests assert on the two things the app directly controls: the URL query 
 // string after submit, and the `q`/`aq` fields in the outgoing search request payload.
 test.describe('SRA EN page — advanced search', () => {
   test.beforeEach(async ({ page }) => {
-    // Mask the automation flag that Playwright sets — Coveo detects it and skips initialization.
-    await page.addInitScript(() => {
-      Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-    });
-
-    await page.goto('http://localhost:4000/tests/sra-en.html');
+    await page.goto('/tests/sra-en.html');
   });
 
   // Helper: Fill the given advanced search fields, submit the form, and returns the relevants of 

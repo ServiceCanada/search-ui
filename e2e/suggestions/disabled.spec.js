@@ -1,15 +1,11 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, mockSearch } from '../support/fixtures.js';
 
 // no-qs-en.html sets numberOfSuggestions to 0 — query suggestions are disabled entirely, so the
 // combobox/listbox wiring connector.js otherwise applies to the search box is never added.
 test.describe('no-QS EN page', () => {
   test.beforeEach(async ({ page }) => {
-    // Mask the automation flag that Playwright sets — Coveo detects it and skips initialization.
-    await page.addInitScript(() => {
-      Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-    });
-
-    await page.goto('http://localhost:4000/tests/no-qs-en.html');
+    await mockSearch(page);
+    await page.goto('/tests/no-qs-en.html');
   });
 
   test('search box is initialized without any query suggestion UI', async ({ page }) => {

@@ -1,22 +1,25 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, mockSearch } from '../support/fixtures.js';
 
-// TODO: A separate branch switches the app's typing/suggestion handling from keydown/keyup
-// listeners to generic `input` events. These tests may need to be revised once those changes 
-// are merged in.
+// The query suggestion and analytics endpoints are mocked for every test (see support/fixtures.js). The mock
+// returns up to the number of suggestions that the page asks for, taken from `suggestionCatalog`. The search
+// responses are mocked in `beforeEach`, so no test depends on the live service.
+
+// Waits for the query suggestion request that the page makes for `query`.
+const suggestResponseFor = (page, query) => page.waitForResponse(res =>
+  res.url().includes('/querySuggest') && res.request().postDataJSON()?.q === query
+);
+
+// srb-en.html uses the default configuration: up to 5 suggestions, shown from 3 characters.
+const DEFAULT_SUGGESTIONS = 5;
+const DEFAULT_MINIMUM_CHARS = 3;
 
 test.describe('QS EN page', () => {
   test.beforeEach(async ({ page }) => {
-    // Mask the automation flag that Playwright sets — Coveo detects it and skips initialization.
-    await page.addInitScript(() => {
-      Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-    });
-
-    await page.goto('http://localhost:4000/tests/srb-en.html');
-    // await page.goto('http://localhost:4000/tests/qs-en.html');
+    await mockSearch(page);
+    await page.goto('/tests/srb-en.html');
   });
 
   test('query suggestion UI is initialized', async ({ page }) => {
-    await page.goto('http://localhost:4000/tests/srb-en.html');
 
     // Check that the search box is present and has the expected attributes and ARIA attributes/roles for query suggestions.
     const searchBox = page.locator('#sch-inp-ac');
@@ -45,50 +48,46 @@ test.describe('QS EN page', () => {
 
     // Type "canada" one character at a time, asserting suggestions only appear at 3+ characters.
     for (const [i, char] of [...'canada'].entries()) {
-
-      // Wait for the suggestions API response before asserting UI state.
-      const responsePromise = page.waitForResponse(res => res.url().includes('/querySuggest'), { timeout: 5000 }).catch(() => null);
-      await page.keyboard.type(char);
-      await responsePromise;
       const typedSoFar = 'canada'.slice(0, i + 1);
 
-      if (typedSoFar.length < 3) {
+      if (typedSoFar.length < DEFAULT_MINIMUM_CHARS) {
 
         // If fewer than 3 characters, suggestions should not be shown.
+        await page.keyboard.type(char);
         await expect(searchBox).toHaveAttribute('aria-expanded', 'false');
         await expect(suggestionsList).toHaveAttribute('hidden');
-        
+
       } else {
 
-        // 3 or more characters — wait for suggestions to load and verify count.
+        // 3 or more characters: wait for the suggestions for what was typed, then check the list.
+        const response = suggestResponseFor(page, typedSoFar);
+        await page.keyboard.type(char);
+        await response;
         await expect(searchBox).toHaveAttribute('aria-expanded', 'true');
         await expect(suggestionsList).not.toHaveAttribute('hidden');
-        await expect(suggestionItems.first()).toBeVisible();
-        const count = await suggestionItems.count();
-        expect(count, `expected 1–10 suggestions for "${typedSoFar}"`).toBeGreaterThanOrEqual(1);
-        expect(count, `expected 1–10 suggestions for "${typedSoFar}"`).toBeLessThanOrEqual(10);
+        await expect(suggestionItems, `suggestions for "${typedSoFar}"`).toHaveCount(DEFAULT_SUGGESTIONS);
 
       }
     }
 
     // Backspace one character at a time. Suggestions should stay visible until input drops below 3 characters.
     for (let remaining = 'canada'.length - 1; remaining >= 0; remaining--) {
+      const typedSoFar = 'canada'.slice(0, remaining);
 
-      // Wait for the suggestions API response before asserting UI state.
-      const responsePromise = page.waitForResponse(res => res.url().includes('/querySuggest'), { timeout: 5000 }).catch(() => null);
-      await page.keyboard.press('Backspace');
-      await responsePromise;
+      if (remaining >= DEFAULT_MINIMUM_CHARS) {
 
-      if (remaining >= 3) {
-
-        // If greater than 3 characters, suggestions should be shown.
+        // At 3 or more characters, suggestions should be shown for what is left.
+        const response = suggestResponseFor(page, typedSoFar);
+        await page.keyboard.press('Backspace');
+        await response;
         await expect(searchBox).toHaveAttribute('aria-expanded', 'true');
         await expect(suggestionsList).not.toHaveAttribute('hidden');
-        await expect(suggestionItems.first()).toBeVisible();
+        await expect(suggestionItems, `suggestions for "${typedSoFar}"`).toHaveCount(DEFAULT_SUGGESTIONS);
 
       } else {
 
         // For 0–2 characters, suggestions should be hidden.
+        await page.keyboard.press('Backspace');
         await expect(searchBox).toHaveAttribute('aria-expanded', 'false');
         await expect(suggestionsList).toHaveAttribute('hidden');
 
@@ -104,18 +103,13 @@ test.describe('QS EN page', () => {
     // Move the focus to the search box so that typing will trigger query suggestions.
     await searchBox.focus();
 
-    // Wait for suggestions to load before clicking.
-    const responsePromise = page.waitForResponse(res => res.url().includes('/querySuggest'), { timeout: 5000 });
-    await page.keyboard.type('canada');
-    await responsePromise;
+    // Fill the search box in one step, so there is one request, and wait for its suggestions.
+    const response = suggestResponseFor(page, 'canada');
+    await searchBox.fill('canada');
+    await response;
+    await expect(suggestionItems).toHaveCount(DEFAULT_SUGGESTIONS);
 
-    // Wait for them all network requests to settle so the list isn't re-rendered out from under the click
-    await page.waitForLoadState('networkidle');
-
-    // Check that the suggestions list is visible and has at least one item
-    await expect(suggestionItems.first()).toBeVisible();
-
-    // Save the text from the second suggestion in the list (if it exists), then click it
+    // Save the text from the second suggestion in the list, then click it
     const secondSuggestion = suggestionItems.nth(1);
     const suggestionText = await secondSuggestion.innerText();
     await secondSuggestion.click();
@@ -141,15 +135,15 @@ test.describe('QS EN page', () => {
     await searchBox.focus();
     await searchBox.fill('canada');
     await searchBox.press('Enter');
-    await page.waitForLoadState('networkidle');
+    await expect(page.locator('#wb-land h2')).toContainText('canada');
 
     // The suggestions box should not be visible right after navigation/search.
     await expect(suggestionsList).toHaveAttribute('hidden');
 
-    // Return focus to the search box by clicking into it and wait for the querySuggest request to complete.
-    const responsePromise = page.waitForResponse(res => res.url().includes('/querySuggest'), { timeout: 5000 }).catch(() => null);
+    // Return focus to the search box by clicking into it, which asks for suggestions again.
+    const response = suggestResponseFor(page, 'canada');
     await searchBox.click();
-    await responsePromise;
+    await response;
 
     // Query suggestions should reappear
     await expect(searchBox).toHaveAttribute('aria-expanded', 'true');
@@ -165,15 +159,12 @@ test.describe('QS EN page', () => {
     await searchBox.focus();
     await searchBox.fill('');
 
-    // Type "canada" one character at a time; suggestions should appear once 3 characters are typed (default minimum).
-    const responsePromise = page.waitForResponse(res => res.url().includes('/querySuggest'), { timeout: 5000 });
+    // Type "canada" and wait for its suggestions; they appear once 3 characters are typed (default minimum).
+    const response = suggestResponseFor(page, 'canada');
     await page.keyboard.type('canada');
-    await responsePromise;
-
-    // Let all in-flight /querySuggest requests settle before interacting
-    await page.waitForLoadState('networkidle');
+    await response;
     await expect(searchBox).toHaveAttribute('aria-expanded', 'true');
-    await expect(suggestionItems.first()).toBeVisible();
+    await expect(suggestionItems).toHaveCount(DEFAULT_SUGGESTIONS);
 
     // Tab out to the search icon — suggestions should disappear.
     await page.keyboard.press('Tab');
@@ -218,17 +209,17 @@ test.describe('QS EN page', () => {
     await expect(searchBox).toHaveValue(originalValue);
     await expect(searchBox).toBeFocused();
 
-    // Typing while an item is highlighted should update the query.
-    const typeResponsePromise = page.waitForResponse(res => res.url().includes('/querySuggest'), { timeout: 5000 });
-    await page.keyboard.type('x');
-    await expect(searchBox).toHaveValue(originalValue + 'x');
-    await typeResponsePromise;
+    // Typing while an item is highlighted should update the query. (A space keeps the same suggestions.)
+    const typeResponse = suggestResponseFor(page, originalValue + ' ');
+    await page.keyboard.type(' ');
+    await expect(searchBox).toHaveValue(originalValue + ' ');
+    await typeResponse;
 
     // Backspacing should update the query and trigger a new /querySuggest request.
-    const backspaceResponsePromise = page.waitForResponse(res => res.url().includes('/querySuggest'), { timeout: 5000 });
+    const backspaceResponse = suggestResponseFor(page, originalValue);
     await page.keyboard.press('Backspace');
     await expect(searchBox).toHaveValue(originalValue);
-    await backspaceResponsePromise;
+    await backspaceResponse;
 
     // Move to a suggestion to the second item
     await page.keyboard.press('ArrowDown');
@@ -237,6 +228,7 @@ test.describe('QS EN page', () => {
     // Check that the second item is selected and has the expected ARIA attributes.
     await expect(suggestionsList).not.toHaveAttribute('hidden');
     const activeItem = suggestionItems.nth(1);
+    await expect(activeItem).toHaveClass(/selected-suggestion/);
     const activeText = await activeItem.innerText();
 
     // Press Enter to submit a search for the selected suggestion.
@@ -246,45 +238,94 @@ test.describe('QS EN page', () => {
     await expect(suggestionsList).toHaveAttribute('hidden');
     await expect(searchBox).toHaveValue(activeText);
 
-    // Wait for the /querySuggest request to settle
-    await page.waitForLoadState('networkidle');
-
     // The search summary should have the focus and contain the text of the suggestion we clicked on
     const summary = page.locator('#wb-land h2');
     await expect(summary).toBeVisible();
     await expect(summary).toContainText(activeText);
   });
+
+  test.describe('when there are no suggestions', () => {
+
+    // No suggestion in the mock contains this text, so the suggestion service answers with an empty list.
+    const NO_MATCH = 'zzzzzz';
+
+    test('the suggestions box stays closed', async ({ page }) => {
+      const searchBox = page.locator('#sch-inp-ac');
+      const suggestionItems = page.locator('#suggestions li.suggestion-item');
+
+      await searchBox.focus();
+      const response = suggestResponseFor(page, NO_MATCH);
+      await searchBox.fill(NO_MATCH);
+      await response;
+
+      await expect(searchBox).toHaveAttribute('aria-expanded', 'false');
+      await expect(page.locator('#suggestions')).toHaveAttribute('hidden');
+      await expect(suggestionItems).toHaveCount(0);
+    });
+
+    test('the suggestions box closes when the query no longer has suggestions, and reopens when it does', async ({ page }) => {
+      const searchBox = page.locator('#sch-inp-ac');
+      const suggestionsList = page.locator('#suggestions');
+      const suggestionItems = suggestionsList.locator('li.suggestion-item');
+
+      // Open the list with a query that has suggestions.
+      await searchBox.focus();
+      let response = suggestResponseFor(page, 'canada');
+      await searchBox.fill('canada');
+      await response;
+      await expect(suggestionItems).toHaveCount(DEFAULT_SUGGESTIONS);
+
+      // Change the query to one without suggestions: the list closes and is emptied.
+      response = suggestResponseFor(page, 'canada' + NO_MATCH);
+      await searchBox.fill('canada' + NO_MATCH);
+      await response;
+      await expect(searchBox).toHaveAttribute('aria-expanded', 'false');
+      await expect(suggestionsList).toHaveAttribute('hidden');
+      await expect(suggestionItems).toHaveCount(0);
+
+      // Go back to a query with suggestions: the list opens again.
+      response = suggestResponseFor(page, 'canada');
+      await searchBox.fill('canada');
+      await response;
+      await expect(searchBox).toHaveAttribute('aria-expanded', 'true');
+      await expect(suggestionItems).toHaveCount(DEFAULT_SUGGESTIONS);
+    });
+
+    test('pressing Enter still searches for the typed text', async ({ page }) => {
+      const searchBox = page.locator('#sch-inp-ac');
+
+      await searchBox.focus();
+      const response = suggestResponseFor(page, NO_MATCH);
+      await searchBox.fill(NO_MATCH);
+      await response;
+      await searchBox.press('Enter');
+
+      await expect(page.locator('#wb-land h2')).toContainText(NO_MATCH);
+      await expect(searchBox).toHaveValue(NO_MATCH);
+      await expect(page.locator('#suggestions')).toHaveAttribute('hidden');
+    });
+  });
 });
 
 test.describe('QS EN page — configuration options', () => {
   test.beforeEach(async ({ page }) => {
-    await page.addInitScript(() => {
-      Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-    });
+    await mockSearch(page);
+    await page.goto('/tests/qs-en.html');
   });
 
   test('up to 10 suggestions are shown when numberOfSuggestions is set to 10', async ({ page }) => {
-    await page.goto('http://localhost:4000/tests/qs-en.html');
-
     const searchBox = page.locator('#sch-inp-ac');
-    const suggestionsList = page.locator('#suggestions');
-    const suggestionItems = suggestionsList.locator('li.suggestion-item');
+    const suggestionItems = page.locator('#suggestions li.suggestion-item');
 
     // Move the focus to the search box so that typing will trigger query suggestions.
     await searchBox.focus();
-    const responsePromise = page.waitForResponse(res => res.url().includes('/querySuggest'), { timeout: 5000 });
+    const response = suggestResponseFor(page, 'canada');
+    await searchBox.fill('canada');
+    await response;
 
-    // Type "canada" and wait for all network requests to settle
-    await page.keyboard.type('canada');
-    await responsePromise;
-    await page.waitForLoadState('networkidle');
-
-    // Check that the suggestions list is visible and has between 1 and 10 items
+    // The page asks for 10 suggestions, and the list has all 10.
     await expect(searchBox).toHaveAttribute('aria-expanded', 'true');
-    await expect(suggestionItems.first()).toBeVisible();
-    const count = await suggestionItems.count();
-    expect(count).toBeGreaterThanOrEqual(1);
-    expect(count).toBeLessThanOrEqual(10);
+    await expect(suggestionItems).toHaveCount(10);
   });
 
 });
