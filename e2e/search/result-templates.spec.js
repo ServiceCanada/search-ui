@@ -1,24 +1,12 @@
-import { test, expect } from '@playwright/test';
-import searchFixture from './fixtures/result-template-results.json' assert { type: 'json' };
+import { test, expect, searchFixture, mockSearch } from '../support/fixtures.js';
 
 test.describe('Result templates', () => {
   test.beforeEach(async ({ page }) => {
-    // Mask the automation flag that Playwright sets — Coveo detects it and skips initialization.
-    await page.addInitScript(() => {
-      Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-    });
-
     // Intercept the Coveo search API request and return a "mocked" response (fixture) so we can reliably 
     // perform tests over a range of result types, without depending on a a query specific query + set of results. 
-    await page.route('**/rest/search**', async route => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify(searchFixture),
-      });
-    });
+    await mockSearch(page);
 
-    await page.goto('http://localhost:4000/tests/srb-en.html#q=benefits');
+    await page.goto('/tests/srb-en.html#q=benefits');
   });
 
   test('result template renders core fields (title, link, author, breadcrumb, time, and excerpt)', async ({ page }) => {
