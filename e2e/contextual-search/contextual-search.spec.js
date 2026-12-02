@@ -1,13 +1,8 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, mockSearch } from '../support/fixtures.js';
 
 test.describe('SRC EN page — contextual search', () => {
   test.beforeEach(async ({ page }) => {
-    // Mask the automation flag that Playwright sets — Coveo detects it and skips initialization.
-    await page.addInitScript(() => {
-      Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-    });
-
-    await page.goto('http://localhost:4000/tests/src-en.html');
+    await page.goto('/tests/src-en.html');
   });
 
   // src-en.html sets isContextSearch/originLevel3 to "/en/employment-social-development/search.html" —
@@ -18,6 +13,9 @@ test.describe('SRC EN page — contextual search', () => {
   };
 
   test('outgoing request payloads carry the contextual search context', async ({ page }) => {
+
+    // These assertions are on the requests that the page sends, so the search response is mocked.
+    await mockSearch(page);
 
     // Focus the search box and type a query to trigger querySuggest requests.
     const searchBox = page.locator('#sch-inp-ac');
@@ -65,6 +63,8 @@ test.describe('SRC EN page — contextual search', () => {
     });
   });
 
+  // This test uses the live search API on purpose. Whether the results are limited to one section of canada.ca is
+  // decided by the search platform (from the context that the page sends), so a mocked response cannot check it.
   test('search response results are scoped to the contextual search section', async ({ page }) => {
 
     // Perform a search and wait for the search response to be received.
