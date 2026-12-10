@@ -1,10 +1,11 @@
-import { test, expect } from '../support/fixtures.js';
+import { test, expect, mockSearch } from '../support/fixtures.js';
 
-// Description: Rather than asserting on rendered result content (which depends on live index data 
-// and can drift), these tests assert on the two things the app directly controls: the URL query 
-// string after submit, and the `q`/`aq` fields in the outgoing search request payload.
+// Description: The search API is mocked (see support/fixtures.js), so these tests run offline. They assert on the
+// two things the app directly controls: the URL query string after submit, and the `q`/`aq` fields in the
+// outgoing search request payload.
 test.describe('SRA EN page — advanced search', () => {
   test.beforeEach(async ({ page }) => {
+    await mockSearch(page);
     await page.goto('/tests/sra-en.html');
   });
 
