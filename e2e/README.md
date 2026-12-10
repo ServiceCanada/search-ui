@@ -56,7 +56,7 @@ import { test, expect, mockSearch, json } from '../support/fixtures.js';
 - `mockAnalytics(page)` is only needed to register the analytics mock again after a spec's own routes.
 - `isSearchRequest(request)` and `trackSearchRequests(page)` pick out the search requests that carry a query.
 
-Only one test uses a live service: "search response results are scoped to the contextual search section" in `contextual-search/contextual-search.spec.js`, because the search platform decides the scoping. Everything else is mocked, so the suite does not depend on the live index.
+No test uses a live service. Search, query suggestion and analytics requests are all mocked, so the suite runs offline and does not depend on the live index or on a valid search token. Whether the search platform scopes results to a contextual search section is not covered, because that is decided by the platform and a mocked response cannot check it.
 
 See [Fixtures](https://playwright.dev/docs/test-fixtures) in the Playwright docs.
 
