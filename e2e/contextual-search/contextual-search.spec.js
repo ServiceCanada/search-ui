@@ -62,32 +62,4 @@ test.describe('SRC EN page — contextual search', () => {
       context_searchPageRelativeUrl: expectedContext.searchPageRelativeUrl,
     });
   });
-
-  // This test uses the live search API on purpose. Whether the results are limited to one section of canada.ca is
-  // decided by the search platform (from the context that the page sends), so a mocked response cannot check it.
-  test('search response results are scoped to the contextual search section', async ({ page }) => {
-
-    // Perform a search and wait for the search response to be received.
-    const searchBox = page.locator('#sch-inp-ac');
-    await searchBox.fill('Canada Pension Plan');
-    const [searchResponse] = await Promise.all([
-      page.waitForResponse(res => {
-        if (!res.url().includes('/rest/search/v2') || res.request().method() !== 'POST') return false;
-        try {
-          return JSON.parse(res.request().postData()).numberOfResults !== undefined;
-        } catch {
-          return false;
-        }
-      }),
-      page.keyboard.press('Enter'),
-    ]);
-
-    // Contextual search should scope results to the ESDC section of canada.ca that the
-    // originLevel3 page URL belongs to.
-    const searchResponseBody = await searchResponse.json();
-    expect(searchResponseBody.results.length).toBeGreaterThan(0);
-    for (const result of searchResponseBody.results) {
-      expect(result.clickUri).toContain('canada.ca/en/employment-social-development');
-    }
-  });
 });

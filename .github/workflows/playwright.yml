@@ -39,15 +39,13 @@ jobs:
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
 
-      # The test pages read {{ site.data.token.API_KEY }}. Most specs mock the
-      # Coveo endpoints, so a placeholder is enough unless the secret is set
-      # (secrets are not available to pull requests from forks).
+      # The test pages read {{ site.data.token.API_KEY }} and only start the
+      # search UI when the token is not empty. Every Coveo request is mocked, so
+      # a placeholder is enough and no secret is needed.
       - name: Create Jekyll token data file
-        env:
-          COVEO_API_KEY: ${{ secrets.COVEO_API_KEY }}
         run: |
           mkdir -p _data
-          printf 'API_KEY: "%s"\n' "${COVEO_API_KEY:-ci-placeholder-token}" > _data/token.yml
+          echo 'API_KEY: "ci-placeholder-token"' > _data/token.yml
 
       - name: Start Jekyll site
         run: |
