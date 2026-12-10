@@ -12,7 +12,8 @@ concurrency:
 
 jobs:
   e2e:
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest now resolves to 26.04, which Playwright 1.60 doesn't support.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
