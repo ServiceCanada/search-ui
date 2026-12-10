@@ -60,6 +60,55 @@ No test uses a live service. Search, query suggestion and analytics requests are
 
 See [Fixtures](https://playwright.dev/docs/test-fixtures) in the Playwright docs.
 
+### Mock response data: `fixtures/`
+
+Not to be confused with the Playwright fixtures above, `fixtures/` holds the JSON that mocked requests return. Today it has one file, `result-template-results.json`, a copy of a real search response (10 results, `totalCount` 193654). It is exported from `support/fixtures.js` as `searchFixture`, and `mockSearch()` returns it by default.
+
+The fixture is frozen on purpose. Do not update it because the live index changed, since that is the drift mocking avoids. Several specs also depend on its contents:
+
+- `search/result-templates` reads `results[0]`, `[1]`, `[2]` and `[4]`, which have breadcrumbs (`displaynavlabel`) with one segment, two segments, more than two, and none.
+- `analytics/search-events` reads `results[0]` to `results[2]` and `totalCountFiltered`.
+- `i18n/french-pages` expects the summary "193 653 résultats de recherche" and a first result dated 2026-06-12.
+- Several specs expect enough results to page through.
+
+#### When to update an existing fixture
+
+Update `result-template-results.json` when the shape of a real response changes in a way the code reads, for example:
+
+- a field that `src/connector.js` or a result template uses is added, renamed or removed;
+- a template starts to read a field that the fixture does not have.
+
+Then run the whole suite (`npm test`), because any spec that reads the fixture can break. Keep the order of the results, and update the values that specs hard-code, such as the count and the date in `i18n/french-pages`.
+
+Do not edit the fixture for one test that needs different data. Change a copy inside the test instead:
+
+```js
+const fixture = cloneFixture();
+fixture.results[0].raw.author = 'A very long author name';
+await mockSearch(page, json(fixture));
+```
+
+For small variations such as no results, use a spread like `{ ...searchFixture, results: [], totalCount: 0, totalCountFiltered: 0 }`.
+
+#### When to add a new fixture file
+
+Add a file to `fixtures/` when a response differs from the existing one in a way that is too large to change inline, and more than one test needs it. Examples are a response with facets, a smart snippet answer (`questionAnswer`), or query corrections. A response that one spec needs can stay in that spec.
+
+To add one:
+
+1. In the browser, open a test page, run a search, and copy the response body of the `POST .../rest/search/v2` request from the Network tab. Copy only the response. The request headers contain your access token.
+2. Save it in `fixtures/` with a name that says what it contains, such as `facets-results.json`. Remove anything you do not need, and check that the file has no tokens or personal information.
+3. Import it in `support/fixtures.js` the way `searchFixture` is, and export it, so that specs import it from one place:
+
+   ```js
+   import facetsFixture from '../fixtures/facets-results.json' assert { type: 'json' };
+   export { facetsFixture };
+   ```
+
+4. Add a line to this section about which specs use it.
+
+Query suggestions do not use a JSON file. They come from `suggestionCatalog` in `support/fixtures.js`. Add words there when a test needs more suggestions, or pass your own list to `mockQuerySuggest()`.
+
 ## Writing tests
 
 Add `.spec.js` files to the folder for the feature (see [File structure](#file-structure)). Playwright finds them automatically.
