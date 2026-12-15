@@ -217,7 +217,7 @@ function initTpl() {
 				<ul class="context-labels"><li>%[result.raw.author]</li></ul>
 				%[result.breadcrumb] 
 				<p><time datetime="%[short-date-fr]" class="text-muted">%[long-date-fr]</time> - %[highlightedExcerpt]</p>
-				<nav class="gc-subway gc-subway-index sitelinks">%[result.raw.sitelinks]</nav>`;
+				%[result.raw.sitelinks]`;
 		}
 		else {
 			resultTemplateHTML = 
@@ -225,7 +225,7 @@ function initTpl() {
 				<ul class="context-labels"><li>%[result.raw.author]</li></ul>
 				%[result.breadcrumb]
 				<p><time datetime="%[short-date-en]" class="text-muted">%[long-date-en]</time> - %[highlightedExcerpt]</p>
-				<nav class="gc-subway gc-subway-index sitelinks">%[result.raw.sitelinks]</nav>`;
+				%[result.raw.sitelinks]`;
 		}
 	}
 
@@ -1284,7 +1284,7 @@ function updateResultListState( newState ) {
 				.replace( '%[result.clickUri]', filterProtocol( clickUri ) )
 				.replace( '%[result.title]', title )
 				.replace( '%[result.raw.author]', author )
-				.replace( '%[result.raw.sitelinks]', siteLinks )
+				.replace( '%[result.raw.sitelinks]', '<nav class="gc-subway gc-subway-index sitelinks">' + siteLinks + '</nav>' )
 				.replace( '%[result.breadcrumb]', breadcrumb )
 				.replace( '%[result.printableUri]', printableUri )
 				.replace( '%[result.raw.disp_declared_type]', disp_declared_type )
