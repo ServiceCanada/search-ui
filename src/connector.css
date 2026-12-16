@@ -50,3 +50,11 @@
 		width: 100%;
 	}
 }
+
+.sitelinks {
+	font-size: 1.125rem;
+}
+
+.sitelinks dt {
+	font-weight: normal;
+}
